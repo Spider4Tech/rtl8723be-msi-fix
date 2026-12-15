@@ -86,11 +86,6 @@ sudo tools/rtl8723be-irq-check --fix    # si STUCK, acquitte HISR et la carte re
 exercé une fois le correctif installé (le pilote corrigé n'entre plus dans cet état) ; le chemin sain a été testé.
 `tools/poke.py` et `tools/regdump.py` lisent/écrivent des registres via la BAR2, pour le débogage (à vos risques).
 
-## Remontée en amont
-
-Le patch de `patches/` est au format `git format-patch` mais non signé. Pour l'envoyer : ajouter votre `Signed-off-by`,
-trouver les destinataires avec `scripts/get_maintainer.pl`, envoyer à `linux-wireless@vger.kernel.org`.
-`rtl8723ae`, `rtl8821ae`, `rtl8188ee` et `rtl8192ce/de/ee/se` ont le même motif et nécessitent probablement le même changement.
 
 ## Contenu
 
