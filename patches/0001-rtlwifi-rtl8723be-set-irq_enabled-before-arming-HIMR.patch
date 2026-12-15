@@ -1,0 +1,54 @@
+Subject: [PATCH] wifi: rtlwifi: rtl8723be: set irq_enabled before arming HIMR
+
+rtl8723be_enable_interrupt() writes REG_HIMR/REG_HIMRE and only then sets
+rtlpci->irq_enabled = true.
+
+If a status bit is already pending in REG_HISR (typically a received frame),
+the edge-triggered MSI fires as soon as HIMR is written. The handler,
+_rtl_pci_interrupt(), runs on another CPU, sees irq_enabled == false and
+returns IRQ_HANDLED without acknowledging HISR. The bit then stays latched,
+the chip never raises another MSI, and the driver stops receiving anything
+until the device is re-initialised: scans find no network, the AP drops the
+station for inactivity, authentication times out, with nothing in dmesg.
+
+The same window exists on every pass through the handler, which calls
+disable_interrupt() and then enable_interrupt() while frames keep arriving.
+
+Observed on an RTL8723BE (10ec:b723, subsystem 11ad:1723): after a driver
+reload the card was silent in about one init out of three. In that state
+HISR was 0x00100041 (ROK pending) and the IRQ counter of the device stayed at
+1; writing 0xffffffff to HISR woke the card up immediately. Setting
+irq_enabled before arming the mask gave 70 clean driver reloads out of 70, 9
+clean cold boots and a 15 minute soak without a disconnection.
+
+Set the flag first, with a write barrier so that a handler on another CPU
+sees it before the first interrupt can be raised.
+
+The other rtlwifi chips share this pattern (rtl8723ae, rtl8821ae,
+rtl8188ee, rtl8192ce/de/ee/se) and likely need the same change.
+
+---
+diff --git a/drivers/net/wireless/realtek/rtlwifi/rtl8723be/hw.c b/drivers/net/wireless/realtek/rtlwifi/rtl8723be/hw.c
+index e1f8112..1631348 100644
+--- a/drivers/net/wireless/realtek/rtlwifi/rtl8723be/hw.c
++++ b/drivers/net/wireless/realtek/rtlwifi/rtl8723be/hw.c
+@@ -1621,9 +1621,18 @@ void rtl8723be_enable_interrupt(struct ieee80211_hw *hw)
+ 	struct rtl_priv *rtlpriv = rtl_priv(hw);
+ 	struct rtl_pci *rtlpci = rtl_pcidev(rtl_pcipriv(hw));
+ 
++	/* irq_enabled must be set before the interrupt mask is armed: if a
++	 * status bit is already pending in HISR, the (edge-triggered MSI) IRQ
++	 * fires as soon as HIMR is written, and _rtl_pci_interrupt() returns
++	 * early, without acking HISR, while irq_enabled is still false. The
++	 * pending bit then stays latched, no further MSI is ever raised and
++	 * the device stops receiving anything until it is re-initialised.
++	 */
++	rtlpci->irq_enabled = true;
++	/* make the flag visible to a handler running on another CPU */
++	smp_wmb();
+ 	rtl_write_dword(rtlpriv, REG_HIMR, rtlpci->irq_mask[0] & 0xFFFFFFFF);
+ 	rtl_write_dword(rtlpriv, REG_HIMRE, rtlpci->irq_mask[1] & 0xFFFFFFFF);
+-	rtlpci->irq_enabled = true;
+ 
+ 	/*enable system interrupt*/
+ 	rtl_write_dword(rtlpriv, REG_HSIMR, rtlpci->sys_irq_mask & 0xFFFFFFFF);

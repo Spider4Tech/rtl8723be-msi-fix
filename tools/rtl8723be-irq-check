@@ -1,0 +1,54 @@
+#!/bin/bash
+# rtl8723be-irq-check [--fix] [PCI_ADDR]
+#
+# Detects the "lost MSI" state of the RTL8723BE (see README): the chip still
+# receives frames (HISR bit0 = ROK pending) but the host never gets another
+# interrupt, so Wi-Fi looks dead. With --fix, acknowledges HISR, which wakes the
+# card up without reloading the driver.
+# Needs root, python3 and the rtl8723be driver bound to the device.
+set -u
+fix=0; [ "${1:-}" = "--fix" ] && { fix=1; shift; }
+dev=${1:-}
+if [ -z "$dev" ]; then
+  for d in /sys/bus/pci/devices/*; do
+    [ "$(cat $d/vendor)" = 0x10ec ] && [ "$(cat $d/device)" = 0xb723 ] && { dev=$(basename $d); break; }
+  done
+fi
+[ -n "$dev" ] && [ -e /sys/bus/pci/devices/$dev ] || { echo "RTL8723BE not found" >&2; exit 2; }
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 2; }
+
+bar=/sys/bus/pci/devices/$dev/resource2
+irq=$(ls /sys/bus/pci/devices/$dev/msi_irqs 2>/dev/null | head -1)
+[ -n "$irq" ] || irq=$(cat /sys/bus/pci/devices/$dev/irq)
+
+hisr() { python3 -I - "$bar" <<'PY'
+import mmap, os, struct, sys
+fd = os.open(sys.argv[1], os.O_RDONLY)
+m = mmap.mmap(fd, 0x4000, prot=mmap.PROT_READ)
+print('%08x' % struct.unpack_from('<I', m, 0xB4)[0])
+PY
+}
+ack() { python3 -I - "$bar" <<'PY'
+import mmap, os, struct, sys
+fd = os.open(sys.argv[1], os.O_RDWR)
+m = mmap.mmap(fd, 0x4000, prot=mmap.PROT_READ | mmap.PROT_WRITE)
+struct.pack_into('<I', m, 0xB4, 0xFFFFFFFF)
+PY
+}
+irqcount() { awk -v n="$irq:" '$1==n {s=0; for(i=2;i<=NF;i++) if($i ~ /^[0-9]+$/) s+=$i; else break; print s}' /proc/interrupts; }
+
+c0=$(irqcount); stuck=1; last=
+for i in 1 2 3 4; do
+  h=$(hisr); last=$h
+  [ $((0x$h & 1)) -eq 1 ] || stuck=0
+  sleep 0.4
+done
+c1=$(irqcount)
+[ "$c0" = "$c1" ] || stuck=0
+echo "device=$dev irq=$irq HISR=0x$last irq_count: $c0 -> $c1"
+if [ $stuck = 1 ]; then
+  echo "STUCK: frames pending in HISR but no interrupt delivered (lost MSI)"
+  if [ $fix = 1 ]; then ack; echo "HISR acknowledged"; fi
+  exit 1
+fi
+echo "OK: interrupts are being delivered"
