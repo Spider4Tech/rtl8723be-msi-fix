@@ -57,7 +57,7 @@ Voir [`docs/investigation.md`](docs/investigation.md) (en anglais) pour tout ce 
 Ne remplace que `rtl8723be.ko`, recompilé à chaque nouveau noyau, prioritaire sur le module d'origine.
 
 ```sh
-git clone https://github.com/<vous>/rtl8723be-msi-fix && cd rtl8723be-msi-fix
+git clone https://github.com/Spider4Tech/rtl8723be-msi-fix && cd rtl8723be-msi-fix
 sudo ./install.sh                                   # installe dkms/gcc/make/en-têtes si besoin (apt, dnf, pacman)
 sudo modprobe -r rtl8723be && sudo modprobe rtl8723be   # ou redémarrer
 modinfo -F filename rtl8723be                       # doit finir par updates/dkms/rtl8723be.ko[.zst]
