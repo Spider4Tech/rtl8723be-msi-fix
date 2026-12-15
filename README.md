@@ -56,7 +56,7 @@ See [`docs/investigation.md`](docs/investigation.md) for everything that was tes
 Replaces **only** `rtl8723be.ko`; it is rebuilt on each new kernel and takes precedence over the in-tree module.
 
 ```sh
-git clone https://github.com/<you>/rtl8723be-msi-fix && cd rtl8723be-msi-fix
+git clone https://github.com/Spider4Tech/rtl8723be-msi-fix && cd rtl8723be-msi-fix
 sudo ./install.sh                                   # installs dkms/gcc/make/headers if missing (apt, dnf, pacman)
 sudo modprobe -r rtl8723be && sudo modprobe rtl8723be   # or reboot
 modinfo -F filename rtl8723be                       # should end with updates/dkms/rtl8723be.ko[.zst]
